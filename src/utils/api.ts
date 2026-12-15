@@ -14,17 +14,32 @@ declare global {
 
 const API_BASE_STORAGE_KEY = 'herobot_web_api_base';
 
-export function getApiBaseUrl(): string {
-  if (typeof window !== 'undefined') {
-    const saved = window.localStorage.getItem(API_BASE_STORAGE_KEY);
-    if (saved && saved.trim()) {
-      return saved.trim().replace(/\/$/, '');
-    }
-    if (window.__HEROBOT_API_BASE__ && window.__HEROBOT_API_BASE__.trim()) {
-      return window.__HEROBOT_API_BASE__.trim().replace(/\/$/, '');
-    }
+export function isAiStudioPreviewUrl(url: string): boolean {
+  if (!url) return false;
+  try {
+    const host = new URL(url).hostname;
+    return /^ais-(dev|pre)-/i.test(host);
+  } catch {
+    return /ais-(dev|pre)-/i.test(url);
+  }
+}
+
+export function getSavedCustomApiBaseUrl(): string {
+  if (typeof window === 'undefined') return '';
+  const saved = window.localStorage.getItem(API_BASE_STORAGE_KEY);
+  return saved && saved.trim() ? saved.trim().replace(/\/$/, '') : '';
+}
+
+export function getInjectedApiBaseUrl(): string {
+  if (typeof window === 'undefined') return '';
+  if (window.__HEROBOT_API_BASE__ && window.__HEROBOT_API_BASE__.trim()) {
+    return window.__HEROBOT_API_BASE__.trim().replace(/\/$/, '');
   }
   return '';
+}
+
+export function getApiBaseUrl(): string {
+  return getSavedCustomApiBaseUrl() || getInjectedApiBaseUrl() || '';
 }
 
 export function setCustomApiBaseUrl(url: string): void {
@@ -72,19 +87,35 @@ export async function streamChatCompletion({
     headers.Authorization = `Bearer ${accessToken}`;
   }
 
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      messages,
-      systemInstruction,
-      thinkingLevel,
-      parameters,
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-      currentTimeIso: new Date().toISOString(),
-    }),
-    signal,
-  });
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        messages,
+        systemInstruction,
+        thinkingLevel,
+        parameters,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+        currentTimeIso: new Date().toISOString(),
+      }),
+      signal,
+    });
+  } catch (err) {
+    if ((err as Error)?.name === 'AbortError') {
+      throw err;
+    }
+    const target = baseUrl || (typeof window !== 'undefined' ? window.location.origin : '');
+    if (isAiStudioPreviewUrl(target)) {
+      throw new Error(
+        `CORS blocked by AI Studio preview (${target}). AI Studio preview URLs redirect external itch.io requests to a login cookie check. Deploy Herobot Web to a public Cloud Run / Node server, paste that public URL under "itch.io Publish → Custom Backend Origin", and re-export the itch.io ZIP.`
+      );
+    }
+    throw new Error(
+      `Could not reach Herobot backend (${target}). Make sure your public server is online and allows CORS, or set a working server URL under "itch.io Publish → Custom Backend Origin".`
+    );
+  }
 
   if (response.status === 401) {
     throw new WorkspaceAuthError();
@@ -162,7 +193,44 @@ export async function streamChatCompletion({
   }
 }
 
-export function getExportItchUrl(): string {
-  const baseUrl = getApiBaseUrl();
-  return `${baseUrl}/api/export-itch`;
+export async function testBackendHealth(originInput?: string): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  const clean = (originInput ?? getApiBaseUrl()).trim().replace(/\/$/, '');
+  const targetUrl = `${clean}/api/health`;
+  try {
+    const res = await fetch(targetUrl, { method: 'GET' });
+    if (!res.ok) {
+      return { ok: false, message: `Server returned HTTP ${res.status}.` };
+    }
+    const json = (await res.json()) as { ok?: boolean; service?: string };
+    if (json?.ok) {
+      return {
+        ok: true,
+        message: `Connected cleanly to ${clean || window.location.origin}.`,
+      };
+    }
+    return { ok: false, message: 'Unexpected health response.' };
+  } catch {
+    if (isAiStudioPreviewUrl(clean)) {
+      return {
+        ok: false,
+        message:
+          'Blocked by AI Studio preview cookie-check redirect. Use a publicly deployed Cloud Run or Node URL instead.',
+      };
+    }
+    return {
+      ok: false,
+      message: `Network or CORS error reaching ${clean || window.location.origin}.`,
+    };
+  }
+}
+
+export function getExportItchUrl(overrideApiBase?: string): string {
+  const injected = getInjectedApiBaseUrl();
+  const custom = (overrideApiBase ?? getSavedCustomApiBaseUrl()).trim().replace(/\/$/, '');
+  const serverOrigin = injected || '';
+  const query = custom ? `?apiBase=${encodeURIComponent(custom)}` : '';
+  return `${serverOrigin}/api/export-itch${query}`;
 }

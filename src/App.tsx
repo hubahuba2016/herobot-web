@@ -685,12 +685,12 @@ export default function App() {
     );
   };
 
-  const handleExportItchBundle = async () => {
+  const handleExportItchBundle = async (customOrigin?: string) => {
     if (isExporting) return;
     setIsExporting(true);
     setExportError(null);
     try {
-      const res = await fetch(getExportItchUrl());
+      const res = await fetch(getExportItchUrl(customOrigin));
       if (!res.ok) {
         let message = `Export failed (${res.status})`;
         try {
@@ -813,7 +813,7 @@ export default function App() {
           <div className="hidden sm:flex items-center shrink-0">
             <button
               type="button"
-              onClick={handleExportItchBundle}
+              onClick={() => void handleExportItchBundle()}
               disabled={isExporting}
               className="px-4 py-2 rounded-lg bg-[#18191B] dark:bg-[#2563EB] hover:bg-[#2563EB] dark:hover:bg-[#1D4ED8] disabled:opacity-60 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
@@ -855,6 +855,7 @@ export default function App() {
                 setGuestMode(false);
               }}
               onSignOut={() => void handleSignOut()}
+              onOpenPublishSettings={() => setActiveTab('publish')}
             />
           )}
 
@@ -892,7 +893,7 @@ export default function App() {
             <PublishStudioView
               viewportPreset={viewportPreset}
               onChangeViewportPreset={setViewportPreset}
-              onExportBundle={handleExportItchBundle}
+              onExportBundle={(customOrigin) => void handleExportItchBundle(customOrigin)}
               isExporting={isExporting}
               exportError={exportError}
             />

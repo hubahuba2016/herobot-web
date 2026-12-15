@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   Copy,
   Download,
@@ -11,12 +12,18 @@ import {
 } from 'lucide-react';
 import { ITCH_COVER_IMAGE } from '../data/personas';
 import type { ViewportPreset } from '../types/chat';
-import { getApiBaseUrl, getExportItchUrl, setCustomApiBaseUrl } from '../utils/api';
+import {
+  getApiBaseUrl,
+  getExportItchUrl,
+  isAiStudioPreviewUrl,
+  setCustomApiBaseUrl,
+  testBackendHealth,
+} from '../utils/api';
 
 interface PublishStudioViewProps {
   viewportPreset: ViewportPreset;
   onChangeViewportPreset: (preset: ViewportPreset) => void;
-  onExportBundle: () => void;
+  onExportBundle: (customOrigin?: string) => void;
   isExporting: boolean;
   exportError: string | null;
 }
@@ -51,6 +58,16 @@ export function PublishStudioView({
   const [coverError, setCoverError] = useState(false);
   const [endpointInput, setEndpointInput] = useState(() => getApiBaseUrl());
   const [endpointSaved, setEndpointSaved] = useState(false);
+  const [healthStatus, setHealthStatus] = useState<{
+    checking: boolean;
+    ok?: boolean;
+    message?: string;
+  }>({ checking: false });
+
+  const currentOrigin =
+    endpointInput.trim() ||
+    (typeof window !== 'undefined' ? window.location.origin : '');
+  const isPreviewOrigin = isAiStudioPreviewUrl(currentOrigin);
 
   const butlerCommand = 'butler push herobot-web-itch.zip yourname/herobot-web:html5';
 
@@ -100,7 +117,19 @@ export function PublishStudioView({
     e.preventDefault();
     setCustomApiBaseUrl(endpointInput);
     setEndpointSaved(true);
+    setHealthStatus({ checking: false });
     setTimeout(() => setEndpointSaved(false), 2000);
+  };
+
+  const handleTestEndpoint = async () => {
+    setCustomApiBaseUrl(endpointInput);
+    setHealthStatus({ checking: true });
+    const result = await testBackendHealth(endpointInput);
+    setHealthStatus({
+      checking: false,
+      ok: result.ok,
+      message: result.message,
+    });
   };
 
   const handleDownloadCover = () => {
@@ -128,7 +157,7 @@ export function PublishStudioView({
           <div className="flex items-center gap-3 shrink-0">
             <button
               type="button"
-              onClick={onExportBundle}
+              onClick={() => onExportBundle(endpointInput)}
               disabled={isExporting}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-60 text-white text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer"
             >
@@ -141,6 +170,22 @@ export function PublishStudioView({
         {exportError && (
           <div className="p-4 rounded-xl border border-[#FCA5A5] dark:border-[#7F1D1D] bg-[#FEF2F2] dark:bg-[#2A1517] text-sm text-[#991B1B] dark:text-[#FCA5A5]">
             {exportError}
+          </div>
+        )}
+
+        {isPreviewOrigin && (
+          <div className="p-4 rounded-2xl border border-[#FCD34D] dark:border-[#78350F] bg-[#FFFBEB] dark:bg-[#2A2112] text-sm text-[#92400E] dark:text-[#FDE68A] flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-[#D97706] dark:text-[#FBBF24]" />
+            <div className="space-y-1 leading-relaxed">
+              <div className="font-semibold">
+                AI Studio preview URLs block cross-origin itch.io chat requests
+              </div>
+              <p className="text-xs sm:text-[13px] opacity-90">
+                Preview domains (<span className="font-mono">ais-dev-*</span> /{' '}
+                <span className="font-mono">ais-pre-*</span>) redirect external{' '}
+                <span className="font-mono">html-classic.itch.zone</span> requests to a Google cookie check, causing <span className="font-mono">CORS Failed</span>. To make chat work live on itch.io, deploy Herobot Web publicly (via AI Studio Deploy to Cloud Run or your own Node host), paste that public URL in <strong>Custom Backend Origin</strong> below, click <strong>Apply</strong>, and re-download the ZIP (or export directly from the deployed public URL).
+              </p>
+            </div>
           </div>
         )}
 
@@ -242,7 +287,7 @@ export function PublishStudioView({
             <div className="pt-4 border-t border-[#EFECE5] dark:border-[#262930] flex items-center justify-between gap-2 text-xs text-[#62605B] dark:text-[#9D9B95]">
               <span>Direct bundle URL</span>
               <a
-                href={getExportItchUrl()}
+                href={getExportItchUrl(endpointInput)}
                 download="herobot-web-itch.zip"
                 className="inline-flex items-center gap-1 font-medium text-[#2563EB] hover:underline"
               >
@@ -315,16 +360,24 @@ export function PublishStudioView({
 
             <form onSubmit={handleSaveEndpoint} className="pt-2 space-y-2">
               <label className="block text-xs font-medium text-[#52504B] dark:text-[#B9B6AE]">
-                Custom Backend Origin (Optional for self-hosted itch.io embeds)
+                Custom Backend Origin (Baked into exported itch.io ZIP &amp; live requests)
               </label>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                 <input
                   type="url"
                   value={endpointInput}
                   onChange={(e) => setEndpointInput(e.target.value)}
-                  placeholder="https://your-herobot-server.example.com"
+                  placeholder="https://herobot-web-xxxx.run.app"
                   className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[#F5F4F0] dark:bg-[#141517] border border-[#E2E0DA] dark:border-[#2E323A] text-xs font-mono text-[#18191B] dark:text-white focus:outline-none focus:border-[#2563EB]"
                 />
+                <button
+                  type="button"
+                  onClick={() => void handleTestEndpoint()}
+                  disabled={healthStatus.checking}
+                  className="px-3 py-2 rounded-lg border border-[#E2E0DA] dark:border-[#2E323A] hover:border-[#2563EB] text-xs font-medium text-[#18191B] dark:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {healthStatus.checking ? 'Testing...' : 'Test'}
+                </button>
                 <button
                   type="submit"
                   className="px-3.5 py-2 rounded-lg bg-[#18191B] dark:bg-[#2D3139] hover:bg-[#2563EB] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
@@ -332,6 +385,17 @@ export function PublishStudioView({
                   {endpointSaved ? 'Saved' : 'Apply'}
                 </button>
               </div>
+              {healthStatus.message && (
+                <div
+                  className={`text-xs leading-relaxed ${
+                    healthStatus.ok
+                      ? 'text-[#15803D] dark:text-[#4ADE80]'
+                      : 'text-[#B91C1C] dark:text-[#FCA5A5]'
+                  }`}
+                >
+                  {healthStatus.message}
+                </div>
+              )}
             </form>
           </div>
 

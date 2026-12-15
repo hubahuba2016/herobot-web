@@ -58,6 +58,7 @@ interface ChatWorkspaceProps {
   onToggleSound: () => void;
   onRequestSignIn: () => void;
   onSignOut: () => void;
+  onOpenPublishSettings: () => void;
 }
 
 function formatTime(ts: number): string {
@@ -94,6 +95,7 @@ export function ChatWorkspace({
   onToggleSound,
   onRequestSignIn,
   onSignOut,
+  onOpenPublishSettings,
 }: ChatWorkspaceProps) {
   const [inputValue, setInputValue] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -498,14 +500,26 @@ export function ChatWorkspace({
                         {msg.isError ? (
                           <div className="p-3.5 rounded-xl border border-[#FCA5A5] dark:border-[#7F1D1D] bg-[#FEF2F2] dark:bg-[#2A1517] text-sm text-[#991B1B] dark:text-[#FCA5A5] space-y-2.5">
                             <div>{msg.text}</div>
-                            <button
-                              type="button"
-                              onClick={onRetryLast}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#B91C1C] hover:bg-[#991B1B] text-white text-xs font-semibold transition-colors cursor-pointer"
-                            >
-                              <RotateCcw className="w-3.5 h-3.5" />
-                              <span>Retry</span>
-                            </button>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={onRetryLast}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#B91C1C] hover:bg-[#991B1B] text-white text-xs font-semibold transition-colors cursor-pointer"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>Retry</span>
+                              </button>
+                              {(msg.text.includes('CORS') ||
+                                msg.text.includes('Custom Backend Origin')) && (
+                                <button
+                                  type="button"
+                                  onClick={onOpenPublishSettings}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#FCA5A5] dark:border-[#7F1D1D] bg-white dark:bg-[#1C1E22] hover:bg-[#FEE2E2] dark:hover:bg-[#3A1C1F] text-[#991B1B] dark:text-[#FCA5A5] text-xs font-semibold transition-colors cursor-pointer"
+                                >
+                                  <span>Backend Settings</span>
+                                </button>
+                              )}
+                            </div>
                           </div>
                         ) : msg.text ? (
                           <MarkdownMessage content={msg.text} />

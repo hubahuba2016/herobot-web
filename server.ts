@@ -556,6 +556,7 @@ async function startServer(): Promise<void> {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Access-Control-Max-Age', '86400');
     if (req.method === 'OPTIONS') {
       res.status(204).end();
       return;
@@ -908,18 +909,34 @@ async function startServer(): Promise<void> {
         return;
       }
 
+      const requestedBase = typeof req.query.apiBase === 'string' ? req.query.apiBase.trim() : '';
+      let validatedCustomBase = '';
+      if (requestedBase) {
+        try {
+          const parsed = new URL(requestedBase);
+          if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+            validatedCustomBase = parsed.origin;
+          }
+        } catch {
+          res.status(400).json({ error: 'Invalid apiBase URL. Must start with https:// or http://' });
+          return;
+        }
+      }
+
       const envAppUrl = process.env.APP_URL;
       const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'https';
       const host = req.headers['x-forwarded-host'] || req.get('host') || `localhost:${PORT}`;
       const inferredOrigin = `${protocol}://${host}`;
       const apiOrigin =
-        envAppUrl && !envAppUrl.includes('MY_APP_URL')
+        validatedCustomBase ||
+        (envAppUrl && !envAppUrl.includes('MY_APP_URL')
           ? envAppUrl.replace(/\/$/, '')
-          : inferredOrigin.replace(/\/$/, '');
+          : inferredOrigin.replace(/\/$/, ''));
 
       const zip = new JSZip();
       addDirToZip(zip, DIST_DIR, DIST_DIR, apiOrigin);
 
+      const isPreviewOrigin = /^https?:\/\/ais-(dev|pre)-/i.test(apiOrigin);
       const readme = [
         'HEROBOT WEB — ITCH.IO HTML5 PACKAGE',
         '====================================',
@@ -933,6 +950,16 @@ async function startServer(): Promise<void> {
         '6. Click "Save & view page" to test your live Herobot Web build.',
         '',
         `Pre-configured Backend Endpoint: ${apiOrigin}`,
+        ...(isPreviewOrigin
+          ? [
+              '',
+              'NOTE: This ZIP points to an AI Studio preview URL (ais-dev / ais-pre).',
+              'AI Studio preview URLs redirect external cross-origin requests to a Google cookie check,',
+              'which causes CORS failures on itch.io. For public itch.io chat, deploy Herobot Web to a',
+              'public Cloud Run / Node server and re-export the ZIP from that public URL (or set it',
+              'under itch.io Publish > Custom Backend Origin before exporting).',
+            ]
+          : []),
       ].join('\n');
 
       zip.file('README-itch.txt', readme);
