@@ -1,0 +1,6 @@
+{
+  "name": "Herobot Web",
+  "description": "An AI chatbot web studio with custom personas and one-click itch.io HTML5 publishing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
