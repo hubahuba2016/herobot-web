@@ -124,6 +124,7 @@ export default function App() {
   const [user, setUser] = useState<WorkspaceUser | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [guestMode, setGuestMode] = useState(false);
 
   const [personas, setPersonas] = useState<BotPersona[]>(() =>
     mergePersonas(loadJson<BotPersona[] | null>(STORAGE_KEYS.PERSONAS, null))
@@ -224,6 +225,7 @@ export default function App() {
         setToken(result.accessToken);
         setUser(result.user);
         setNeedsAuth(false);
+        setGuestMode(false);
       }
     } catch (err) {
       const msg =
@@ -240,6 +242,7 @@ export default function App() {
     invalidateAccessToken();
     setToken(null);
     setNeedsAuth(true);
+    setGuestMode(false);
     setAuthNotice('Your Google session expired. Please sign in again to continue.');
   };
 
@@ -248,6 +251,7 @@ export default function App() {
     setToken(null);
     setUser(null);
     setNeedsAuth(true);
+    setGuestMode(false);
     setAuthNotice(null);
   };
 
@@ -727,10 +731,14 @@ export default function App() {
     );
   }
 
-  if (needsAuth || !token) {
+  if ((needsAuth || !token) && !guestMode) {
     return (
       <SignedOutLanding
         onSignIn={() => void handleLogin()}
+        onContinueGuest={() => {
+          setAuthNotice(null);
+          setGuestMode(true);
+        }}
         isSigningIn={isLoggingIn}
         notice={authNotice}
       />
@@ -826,6 +834,7 @@ export default function App() {
               darkMode={darkMode}
               soundEnabled={soundEnabled}
               userEmail={user?.email}
+              hasWorkspaceAuth={Boolean(token)}
               onSelectThread={setActiveThreadId}
               onNewThread={handleNewThread}
               onDeleteThread={handleDeleteThread}
@@ -842,17 +851,29 @@ export default function App() {
               }
               onToggleDarkMode={() => setDarkMode((v) => !v)}
               onToggleSound={() => setSoundEnabled((v) => !v)}
+              onRequestSignIn={() => {
+                setGuestMode(false);
+              }}
               onSignOut={() => void handleSignOut()}
             />
           )}
 
-          {activeTab === 'workspace' && (
-            <WorkspaceView
-              accessToken={token}
-              onAuthExpired={handleAuthExpired}
-              onAskHerobot={handleAskHerobotFromWorkspace}
-            />
-          )}
+          {activeTab === 'workspace' &&
+            (token ? (
+              <WorkspaceView
+                accessToken={token}
+                onAuthExpired={handleAuthExpired}
+                onAskHerobot={handleAskHerobotFromWorkspace}
+              />
+            ) : (
+              <div className="h-full overflow-y-auto">
+                <SignedOutLanding
+                  onSignIn={() => void handleLogin()}
+                  isSigningIn={isLoggingIn}
+                  notice={authNotice}
+                />
+              </div>
+            ))}
 
           {activeTab === 'personas' && (
             <PersonasView

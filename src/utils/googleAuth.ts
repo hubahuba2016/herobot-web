@@ -190,13 +190,26 @@ export const googleSignIn = async (): Promise<{
     return { user: result.user, accessToken: cachedAccessToken };
   } catch (err) {
     const code = (err as { code?: string })?.code || '';
+    if (code === 'auth/unauthorized-domain') {
+      try {
+        return await signInWithGisFallback();
+      } catch {
+        const origin =
+          typeof window !== 'undefined' ? window.location.origin : 'this domain';
+        const host =
+          typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        throw new Error(
+          `This embed domain (${host}) is not authorized in Firebase yet. Add "${host}" under Firebase Authentication > Settings > Authorized domains and "${origin}" under Google Cloud OAuth Authorized JavaScript origins for project "${firebaseConfig.projectId}", or click "Continue to Chat Only" below.`
+        );
+      }
+    }
     if (code === 'auth/internal-error' || code === 'auth/network-request-failed') {
       // Fallback to Google Identity Services if apis.google.com/js/api.js was blocked by browser tracking protection
       try {
         return await signInWithGisFallback();
       } catch {
         throw new Error(
-          'Google Sign-In scripts (apis.google.com) appear blocked by your browser privacy shield or extension. Please allow Google scripts and pop-ups for this site, then try again.'
+          'Google Sign-In scripts (apis.google.com) appear blocked by your browser privacy shield or extension. Please allow Google scripts and pop-ups for this site, or click "Continue to Chat Only" below.'
         );
       }
     }

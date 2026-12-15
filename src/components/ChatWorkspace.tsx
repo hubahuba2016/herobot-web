@@ -41,6 +41,7 @@ interface ChatWorkspaceProps {
   darkMode: boolean;
   soundEnabled: boolean;
   userEmail?: string | null;
+  hasWorkspaceAuth: boolean;
   onSelectThread: (threadId: string) => void;
   onNewThread: (personaId?: string) => void;
   onDeleteThread: (threadId: string) => void;
@@ -55,6 +56,7 @@ interface ChatWorkspaceProps {
   onDismissProposedAction: (messageId: string) => void;
   onToggleDarkMode: () => void;
   onToggleSound: () => void;
+  onRequestSignIn: () => void;
   onSignOut: () => void;
 }
 
@@ -75,6 +77,7 @@ export function ChatWorkspace({
   darkMode,
   soundEnabled,
   userEmail,
+  hasWorkspaceAuth,
   onSelectThread,
   onNewThread,
   onDeleteThread,
@@ -89,6 +92,7 @@ export function ChatWorkspace({
   onDismissProposedAction,
   onToggleDarkMode,
   onToggleSound,
+  onRequestSignIn,
   onSignOut,
 }: ChatWorkspaceProps) {
   const [inputValue, setInputValue] = useState('');
@@ -224,7 +228,7 @@ export function ChatWorkspace({
 
       {/* Preferences & Account Footer */}
       <div className="p-3 border-t border-[#E2E0DA] dark:border-[#2A2D33] space-y-2">
-        {userEmail && (
+        {hasWorkspaceAuth && userEmail ? (
           <div className="flex items-center justify-between gap-2 px-2 py-1 text-[11px] text-[#62605B] dark:text-[#9D9B95]">
             <span className="truncate">{userEmail}</span>
             <button
@@ -235,6 +239,17 @@ export function ChatWorkspace({
             >
               <LogOut className="w-3 h-3" />
               <span>Sign out</span>
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-2 px-2 py-1 text-[11px] text-[#62605B] dark:text-[#9D9B95]">
+            <span className="truncate">Chat-only mode</span>
+            <button
+              type="button"
+              onClick={onRequestSignIn}
+              className="font-medium text-[#2563EB] dark:text-[#60A5FA] hover:underline cursor-pointer shrink-0"
+            >
+              Connect Google
             </button>
           </div>
         )}
@@ -444,14 +459,16 @@ export function ChatWorkspace({
                           </div>
                           {!msg.isError && msg.text && (
                             <div className="flex items-center gap-3">
-                              <button
-                                type="button"
-                                onClick={() => onSaveReplyToDoc(msg.text)}
-                                className="inline-flex items-center gap-1 text-xs text-[#62605B] dark:text-[#9D9B95] hover:text-[#18191B] dark:hover:text-white transition-colors cursor-pointer"
-                              >
-                                <FilePlus2 className="w-3.5 h-3.5" />
-                                <span>Save to Doc</span>
-                              </button>
+                              {hasWorkspaceAuth && (
+                                <button
+                                  type="button"
+                                  onClick={() => onSaveReplyToDoc(msg.text)}
+                                  className="inline-flex items-center gap-1 text-xs text-[#62605B] dark:text-[#9D9B95] hover:text-[#18191B] dark:hover:text-white transition-colors cursor-pointer"
+                                >
+                                  <FilePlus2 className="w-3.5 h-3.5" />
+                                  <span>Save to Doc</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => handleCopyMessage(msg.id, msg.text)}
