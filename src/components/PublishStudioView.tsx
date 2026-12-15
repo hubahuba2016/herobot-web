@@ -21,18 +21,21 @@ interface PublishStudioViewProps {
   exportError: string | null;
 }
 
-const ITCH_DESCRIPTION_TEMPLATE = `Herobot Web is an interactive AI companion studio built for the browser.
+const ITCH_DESCRIPTION_TEMPLATE = `Herobot Web — Your Cobalt-Blue AI Companion Studio in the Browser
 
-Features:
-- Switch between four specialized robot units (Atlas, Pixel, Scribe, and Forge) or craft your own custom persona
-- Connected Google Docs and Google Calendar workspace with explicit confirmation before edits
-- Real-time streaming responses with adjustable reasoning depth (Fast, Balanced, Deep)
-- Light and dark studio themes with optional tactile audio cues
+Meet four specialized robot units—Atlas, Pixel, Scribe, and Forge—built for brainstorming, game design, creative writing, coding, and everyday planning right inside an HTML5 web app.
+
+Key Features:
+• Four Distinct Robot Units: Chat with Atlas (General Companion), Pixel (Indie Game & itch.io Producer), Scribe (Narrative & Dialogue Engine), and Forge (Code & Architecture Mentor)—or build your own custom bots.
+• 23 Live Bot Parameters: Tune model engine, thinking depth, temperature, Top-P, Top-K, max tokens, seed, stop sequences, tone, response length, creativity, formatting, language, empathy, humor, technical depth, proactivity, memory notes, and custom rules.
+• Google Docs & Calendar Integration: Browse, read, and draft Google Docs or inspect upcoming Google Calendar events—with explicit confirmation before any edit or deletion.
+• Live Grounding Tools: Toggle Google Search grounding (with clickable source links) and URL reading per bot.
+• Light & Dark Studio Themes: Crisp cobalt-blue interface with optional tactile UI sound cues and persistent conversation threads.
 
 Controls:
-- Enter: Send message
-- Shift + Enter: Insert newline
-- Click any starter prompt to begin immediately`;
+• Enter — Send message
+• Shift + Enter — Insert new line
+• Click any starter prompt or open Parameters to customize a bot mid-chat`;
 
 export function PublishStudioView({
   viewportPreset,
@@ -49,9 +52,45 @@ export function PublishStudioView({
   const butlerCommand = 'butler push herobot-web-itch.zip yourname/herobot-web:html5';
 
   const copyText = (key: string, text: string) => {
-    navigator.clipboard?.writeText(text).catch(() => undefined);
-    setCopiedKey(key);
-    setTimeout(() => setCopiedKey(null), 1800);
+    const finish = () => {
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 1800);
+    };
+
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(text)
+        .then(finish)
+        .catch(() => {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            document.execCommand('copy');
+          } catch {
+            // ignore
+          }
+          ta.remove();
+          finish();
+        });
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+      } catch {
+        // ignore
+      }
+      ta.remove();
+      finish();
+    }
   };
 
   const handleSaveEndpoint = (e: React.FormEvent) => {
