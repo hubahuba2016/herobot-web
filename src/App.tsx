@@ -5,19 +5,40 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChatWorkspace } from './components/ChatWorkspace';
+import {
+  ConfirmActionModal,
+  type ConfirmationSpec,
+} from './components/ConfirmActionModal';
 import { PersonasView } from './components/PersonasView';
 import { PublishStudioView } from './components/PublishStudioView';
-import { DEFAULT_PERSONAS } from './data/personas';
+import { SignedOutLanding } from './components/SignedOutLanding';
+import { WorkspaceView } from './components/WorkspaceView';
+import { createBotParameters, DEFAULT_PERSONAS } from './data/personas';
 import type {
   AppTab,
+  BotParameters,
   BotPersona,
   ChatMessage,
   ChatThread,
-  ThinkingDepth,
+  PendingWorkspaceAction,
   ViewportPreset,
 } from './types/chat';
 import { getExportItchUrl, streamChatCompletion } from './utils/api';
+import {
+  googleSignIn,
+  initAuth,
+  invalidateAccessToken,
+  logout,
+  type WorkspaceUser,
+} from './utils/googleAuth';
 import { playUiTone } from './utils/sound';
+import {
+  appendToGoogleDoc,
+  createCalendarEvent,
+  createGoogleDoc,
+  deleteCalendarEvent,
+  WorkspaceAuthError,
+} from './utils/workspaceApi';
 
 const STORAGE_KEYS = {
   THREADS: 'herobot_web_threads_v1',
@@ -62,14 +83,24 @@ function mergePersonas(saved: BotPersona[] | null): BotPersona[] {
   if (!saved || !Array.isArray(saved) || saved.length === 0) {
     return DEFAULT_PERSONAS;
   }
-  // Keep saved edits and custom units, while ensuring built-in units retain fresh bundled avatar URLs
   const defaultMap = new Map(DEFAULT_PERSONAS.map((p) => [p.id, p]));
   const merged = saved.map((item) => {
     const def = defaultMap.get(item.id);
     if (def) {
-      return { ...item, avatarUrl: def.avatarUrl };
+      return {
+        ...item,
+        avatarUrl: def.avatarUrl,
+        accentHex: def.accentHex,
+        parameters: createBotParameters({
+          ...def.parameters,
+          ...(item.parameters || {}),
+        }),
+      };
     }
-    return item;
+    return {
+      ...item,
+      parameters: createBotParameters(item.parameters),
+    };
   });
   for (const def of DEFAULT_PERSONAS) {
     if (!merged.some((m) => m.id === def.id)) {
@@ -86,6 +117,14 @@ function buildTitleFromPrompt(prompt: string): string {
 }
 
 export default function App() {
+  // Google Workspace Auth state
+  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+  const [needsAuth, setNeedsAuth] = useState(true);
+  const [token, setToken] = useState<string | null>(null);
+  const [user, setUser] = useState<WorkspaceUser | null>(null);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+
   const [personas, setPersonas] = useState<BotPersona[]>(() =>
     mergePersonas(loadJson<BotPersona[] | null>(STORAGE_KEYS.PERSONAS, null))
   );
@@ -104,9 +143,6 @@ export default function App() {
   });
 
   const [activeTab, setActiveTab] = useState<AppTab>('chat');
-  const [thinkingDepth, setThinkingDepth] = useState<ThinkingDepth>(() =>
-    loadJson<ThinkingDepth>(STORAGE_KEYS.THINKING, 'MEDIUM')
-  );
   const [darkMode, setDarkMode] = useState<boolean>(() =>
     loadJson<boolean>(STORAGE_KEYS.DARK_MODE, false)
   );
@@ -118,6 +154,11 @@ export default function App() {
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
+  // Confirmation dialog state for chat-initiated Google Workspace mutations
+  const [confirmSpec, setConfirmSpec] = useState<ConfirmationSpec | null>(null);
+  const [confirmRunner, setConfirmRunner] = useState<(() => Promise<void>) | null>(null);
+  const [isConfirmingAction, setIsConfirmingAction] = useState(false);
+
   const abortControllerRef = useRef<AbortController | null>(null);
 
   const activeThread = useMemo(() => {
@@ -127,6 +168,24 @@ export default function App() {
   const activePersona = useMemo(() => {
     return personas.find((p) => p.id === activeThread.personaId) || personas[0];
   }, [personas, activeThread.personaId]);
+
+  useEffect(() => {
+    const unsubscribe = initAuth(
+      (signedInUser, accessToken) => {
+        setUser(signedInUser);
+        setToken(accessToken);
+        setNeedsAuth(false);
+        setIsCheckingAuth(false);
+      },
+      () => {
+        setUser(null);
+        setToken(null);
+        setNeedsAuth(true);
+        setIsCheckingAuth(false);
+      }
+    );
+    return unsubscribe;
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -156,9 +215,41 @@ export default function App() {
     saveJson(STORAGE_KEYS.SOUND, soundEnabled);
   }, [soundEnabled]);
 
-  useEffect(() => {
-    saveJson(STORAGE_KEYS.THINKING, thinkingDepth);
-  }, [thinkingDepth]);
+  const handleLogin = async () => {
+    setIsLoggingIn(true);
+    setAuthNotice(null);
+    try {
+      const result = await googleSignIn();
+      if (result) {
+        setToken(result.accessToken);
+        setUser(result.user);
+        setNeedsAuth(false);
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Sign-in was cancelled or blocked. Please allow pop-ups and try again.';
+      setAuthNotice(msg);
+    } finally {
+      setIsLoggingIn(false);
+    }
+  };
+
+  const handleAuthExpired = () => {
+    invalidateAccessToken();
+    setToken(null);
+    setNeedsAuth(true);
+    setAuthNotice('Your Google session expired. Please sign in again to continue.');
+  };
+
+  const handleSignOut = async () => {
+    await logout();
+    setToken(null);
+    setUser(null);
+    setNeedsAuth(true);
+    setAuthNotice(null);
+  };
 
   const handleNewThread = (personaId = activePersona.id) => {
     if (isStreaming) {
@@ -231,10 +322,14 @@ export default function App() {
         .map((m) => ({ role: m.role, text: m.text }));
 
       let accumulated = '';
+      let hasProposedAction = false;
+
       await streamChatCompletion({
         messages: apiMessages,
         systemInstruction: persona.systemInstruction,
-        thinkingLevel: thinkingDepth,
+        thinkingLevel: persona.parameters.thinkingLevel,
+        parameters: persona.parameters,
+        accessToken: token,
         signal: controller.signal,
         onChunk: (delta) => {
           accumulated += delta;
@@ -252,9 +347,38 @@ export default function App() {
             )
           );
         },
+        onSources: (sources) => {
+          setThreads((prev) =>
+            prev.map((t) =>
+              t.id === targetThreadId
+                ? {
+                    ...t,
+                    messages: t.messages.map((m) =>
+                      m.id === modelMsgId ? { ...m, groundingSources: sources } : m
+                    ),
+                  }
+                : t
+            )
+          );
+        },
+        onProposedAction: (action) => {
+          hasProposedAction = true;
+          setThreads((prev) =>
+            prev.map((t) =>
+              t.id === targetThreadId
+                ? {
+                    ...t,
+                    messages: t.messages.map((m) =>
+                      m.id === modelMsgId ? { ...m, proposedAction: action } : m
+                    ),
+                  }
+                : t
+            )
+          );
+        },
       });
 
-      if (!accumulated) {
+      if (!accumulated && !hasProposedAction) {
         setThreads((prev) =>
           prev.map((t) =>
             t.id === targetThreadId
@@ -273,6 +397,10 @@ export default function App() {
         playUiTone('receive', soundEnabled);
       }
     } catch (err) {
+      if (err instanceof WorkspaceAuthError) {
+        handleAuthExpired();
+        return;
+      }
       if ((err as Error)?.name === 'AbortError') {
         setThreads((prev) =>
           prev.map((t) =>
@@ -338,6 +466,172 @@ export default function App() {
     void runCompletion(activeThread.id, updatedMessages, activePersona);
   };
 
+  const handleAskHerobotFromWorkspace = (prompt: string) => {
+    const fresh = createThread(activePersona.id);
+    const userMsg: ChatMessage = {
+      id: `msg-${Date.now()}-user`,
+      role: 'user',
+      text: prompt,
+      createdAt: Date.now(),
+    };
+    fresh.title = buildTitleFromPrompt(prompt);
+    fresh.messages = [userMsg];
+    setThreads((prev) => [fresh, ...prev]);
+    setActiveThreadId(fresh.id);
+    setActiveTab('chat');
+    void runCompletion(fresh.id, [userMsg], activePersona);
+  };
+
+  const updateActionStatus = (
+    messageId: string,
+    status: 'executed' | 'cancelled',
+    resultMessage: string
+  ) => {
+    setThreads((prev) =>
+      prev.map((t) => ({
+        ...t,
+        messages: t.messages.map((m) =>
+          m.id === messageId && m.proposedAction
+            ? {
+                ...m,
+                proposedAction: {
+                  ...m.proposedAction,
+                  status,
+                  resultMessage,
+                },
+              }
+            : m
+        ),
+      }))
+    );
+  };
+
+  const handleSaveReplyToDoc = (replyText: string) => {
+    if (!token) return;
+    const suggestedTitle = `${activeThread.title || 'Herobot Note'} — Draft`;
+    setConfirmSpec({
+      title: 'Save Reply to New Google Doc?',
+      description:
+        'A new Google Doc will be created in your Google Drive containing this Herobot response.',
+      details: [
+        { label: 'Document Title', value: suggestedTitle },
+        { label: 'Content Preview', value: replyText.slice(0, 260) },
+      ],
+      confirmLabel: 'Create Google Doc',
+    });
+    setConfirmRunner(() => async () => {
+      await createGoogleDoc(token, suggestedTitle, replyText);
+    });
+  };
+
+  const handleReviewProposedAction = (
+    messageId: string,
+    action: PendingWorkspaceAction
+  ) => {
+    if (!token) return;
+
+    if (action.kind === 'create_doc') {
+      setConfirmSpec({
+        title: 'Create New Google Doc?',
+        description: 'Confirm creating this document in your Google Drive.',
+        details: [
+          { label: 'Title', value: action.title },
+          { label: 'Content', value: action.content.slice(0, 300) },
+        ],
+        confirmLabel: 'Create Doc',
+      });
+      setConfirmRunner(() => async () => {
+        const created = await createGoogleDoc(token, action.title, action.content);
+        updateActionStatus(
+          messageId,
+          'executed',
+          `Created Google Doc "${created.title}".`
+        );
+      });
+    } else if (action.kind === 'append_doc') {
+      setConfirmSpec({
+        title: 'Append Text to Google Doc?',
+        description: `Confirm appending text to "${action.documentTitle}".`,
+        details: [
+          { label: 'Document', value: action.documentTitle },
+          { label: 'Text to Append', value: action.content.slice(0, 300) },
+        ],
+        confirmLabel: 'Append Text',
+      });
+      setConfirmRunner(() => async () => {
+        await appendToGoogleDoc(token, action.documentId, action.content);
+        updateActionStatus(
+          messageId,
+          'executed',
+          `Appended text to "${action.documentTitle}".`
+        );
+      });
+    } else if (action.kind === 'create_event') {
+      setConfirmSpec({
+        title: 'Create Google Calendar Event?',
+        description: 'Confirm adding this event to your primary Google Calendar.',
+        details: [
+          { label: 'Event', value: action.summary },
+          {
+            label: 'Time',
+            value: `${new Date(action.startIso).toLocaleString()} – ${new Date(action.endIso).toLocaleString()}`,
+          },
+          ...(action.location ? [{ label: 'Location', value: action.location }] : []),
+        ],
+        confirmLabel: 'Create Event',
+      });
+      setConfirmRunner(() => async () => {
+        await createCalendarEvent(token, {
+          summary: action.summary,
+          description: action.description,
+          location: action.location,
+          startIso: action.startIso,
+          endIso: action.endIso,
+        });
+        updateActionStatus(
+          messageId,
+          'executed',
+          `Added "${action.summary}" to your calendar.`
+        );
+      });
+    } else if (action.kind === 'delete_event') {
+      setConfirmSpec({
+        title: 'Delete Google Calendar Event?',
+        description: `Permanently delete "${action.summary}" from your primary Google Calendar?`,
+        details: [{ label: 'Event', value: action.summary }],
+        confirmLabel: 'Delete Event',
+        destructive: true,
+      });
+      setConfirmRunner(() => async () => {
+        await deleteCalendarEvent(token, action.eventId);
+        updateActionStatus(
+          messageId,
+          'executed',
+          `Deleted "${action.summary}" from your calendar.`
+        );
+      });
+    }
+  };
+
+  const executeConfirmedChatAction = async () => {
+    if (!confirmRunner) return;
+    setIsConfirmingAction(true);
+    try {
+      await confirmRunner();
+      setConfirmSpec(null);
+      setConfirmRunner(null);
+      playUiTone('receive', soundEnabled);
+    } catch (err) {
+      setConfirmSpec(null);
+      setConfirmRunner(null);
+      if (err instanceof WorkspaceAuthError) {
+        handleAuthExpired();
+      }
+    } finally {
+      setIsConfirmingAction(false);
+    }
+  };
+
   const handleStopStreaming = () => {
     abortControllerRef.current?.abort();
   };
@@ -368,6 +662,23 @@ export default function App() {
 
   const handleResetPersonas = () => {
     setPersonas(DEFAULT_PERSONAS);
+  };
+
+  const handleUpdatePersonaParameters = (
+    personaId: string,
+    parameters: BotParameters
+  ) => {
+    setPersonas((prev) =>
+      prev.map((p) => (p.id === personaId ? { ...p, parameters } : p))
+    );
+  };
+
+  const handleResetPersonaParameters = (personaId: string) => {
+    const def = DEFAULT_PERSONAS.find((p) => p.id === personaId);
+    handleUpdatePersonaParameters(
+      personaId,
+      createBotParameters(def?.parameters)
+    );
   };
 
   const handleExportItchBundle = async () => {
@@ -406,6 +717,26 @@ export default function App() {
     }
   };
 
+  if (isCheckingAuth) {
+    return (
+      <div className="h-screen w-screen bg-[#F5F4F0] dark:bg-[#141517] flex items-center justify-center">
+        <div className="text-sm font-medium text-[#62605B] dark:text-[#9D9B95]">
+          Checking Google Workspace session...
+        </div>
+      </div>
+    );
+  }
+
+  if (needsAuth || !token) {
+    return (
+      <SignedOutLanding
+        onSignIn={() => void handleLogin()}
+        isSigningIn={isLoggingIn}
+        notice={authNotice}
+      />
+    );
+  }
+
   const frameClass =
     viewportPreset === '1280x720'
       ? 'w-full max-w-[1280px] h-[720px] max-h-full mx-auto my-auto rounded-2xl border border-[#DFDCD4] dark:border-[#2E323A] shadow-xl overflow-hidden'
@@ -423,7 +754,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setViewportPreset('responsive')}
-            className="text-[#E84D24] hover:underline font-medium cursor-pointer whitespace-nowrap"
+            className="text-[#2563EB] hover:underline font-medium cursor-pointer whitespace-nowrap"
           >
             Exit Frame Preview
           </button>
@@ -442,11 +773,12 @@ export default function App() {
             Herobot Web
           </button>
 
-          {/* Zone 2: Clean single-line text nav links */}
-          <nav className="flex items-center gap-5 sm:gap-7 text-sm font-medium">
+          {/* Zone 2: 4 concise single-line text nav links */}
+          <nav className="flex items-center gap-4 sm:gap-7 text-sm font-medium overflow-x-auto">
             {(
               [
                 { id: 'chat', label: 'Chat' },
+                { id: 'workspace', label: 'Workspace' },
                 { id: 'personas', label: 'Personas' },
                 { id: 'publish', label: 'itch.io Publish' },
               ] as const
@@ -459,7 +791,7 @@ export default function App() {
                   onClick={() => setActiveTab(item.id)}
                   className={`py-4 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'border-[#E84D24] text-[#18191B] dark:text-white'
+                      ? 'border-[#2563EB] text-[#18191B] dark:text-white'
                       : 'border-transparent text-[#62605B] dark:text-[#9D9B95] hover:text-[#18191B] dark:hover:text-white'
                   }`}
                 >
@@ -475,7 +807,7 @@ export default function App() {
               type="button"
               onClick={handleExportItchBundle}
               disabled={isExporting}
-              className="px-4 py-2 rounded-lg bg-[#18191B] dark:bg-[#E84D24] hover:bg-[#E84D24] dark:hover:bg-[#D1411B] disabled:opacity-60 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-4 py-2 rounded-lg bg-[#18191B] dark:bg-[#2563EB] hover:bg-[#2563EB] dark:hover:bg-[#1D4ED8] disabled:opacity-60 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {isExporting ? 'Packaging...' : 'Export itch.io ZIP'}
             </button>
@@ -490,20 +822,35 @@ export default function App() {
               threads={threads}
               activeThread={activeThread}
               activePersona={activePersona}
-              thinkingDepth={thinkingDepth}
               isStreaming={isStreaming}
               darkMode={darkMode}
               soundEnabled={soundEnabled}
+              userEmail={user?.email}
               onSelectThread={setActiveThreadId}
               onNewThread={handleNewThread}
               onDeleteThread={handleDeleteThread}
               onSwitchPersona={handleSwitchPersona}
-              onChangeThinkingDepth={setThinkingDepth}
+              onUpdatePersonaParameters={handleUpdatePersonaParameters}
+              onResetPersonaParameters={handleResetPersonaParameters}
               onSendMessage={handleSendMessage}
               onStopStreaming={handleStopStreaming}
               onRetryLast={handleRetryLast}
+              onSaveReplyToDoc={handleSaveReplyToDoc}
+              onReviewProposedAction={handleReviewProposedAction}
+              onDismissProposedAction={(msgId) =>
+                updateActionStatus(msgId, 'cancelled', 'Dismissed without changes.')
+              }
               onToggleDarkMode={() => setDarkMode((v) => !v)}
               onToggleSound={() => setSoundEnabled((v) => !v)}
+              onSignOut={() => void handleSignOut()}
+            />
+          )}
+
+          {activeTab === 'workspace' && (
+            <WorkspaceView
+              accessToken={token}
+              onAuthExpired={handleAuthExpired}
+              onAskHerobot={handleAskHerobotFromWorkspace}
             />
           )}
 
@@ -531,6 +878,16 @@ export default function App() {
           )}
         </main>
       </div>
+
+      <ConfirmActionModal
+        spec={confirmSpec}
+        isExecuting={isConfirmingAction}
+        onConfirm={() => void executeConfirmedChatAction()}
+        onCancel={() => {
+          setConfirmSpec(null);
+          setConfirmRunner(null);
+        }}
+      />
     </div>
   );
 }

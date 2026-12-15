@@ -78,7 +78,7 @@ function renderInline(text: string): ReactNode[] {
             href={linkMatch[2]}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-[#E84D24] underline underline-offset-2 hover:opacity-80"
+            className="text-[#2563EB] dark:text-[#60A5FA] underline underline-offset-2 hover:opacity-80"
           >
             {linkMatch[1]}
           </a>

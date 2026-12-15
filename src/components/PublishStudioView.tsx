@@ -4,10 +4,12 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Image as ImageIcon,
   Monitor,
   Package,
   Terminal,
 } from 'lucide-react';
+import { ITCH_COVER_IMAGE } from '../data/personas';
 import type { ViewportPreset } from '../types/chat';
 import { getApiBaseUrl, getExportItchUrl, setCustomApiBaseUrl } from '../utils/api';
 
@@ -23,126 +25,14 @@ const ITCH_DESCRIPTION_TEMPLATE = `Herobot Web is an interactive AI companion st
 
 Features:
 - Switch between four specialized robot units (Atlas, Pixel, Scribe, and Forge) or craft your own custom persona
+- Connected Google Docs and Google Calendar workspace with explicit confirmation before edits
 - Real-time streaming responses with adjustable reasoning depth (Fast, Balanced, Deep)
-- Persistent local conversation history saved right in your browser
 - Light and dark studio themes with optional tactile audio cues
 
 Controls:
 - Enter: Send message
 - Shift + Enter: Insert newline
 - Click any starter prompt to begin immediately`;
-
-function renderCoverPngAndDownload(): void {
-  const canvas = document.createElement('canvas');
-  canvas.width = 1260;
-  canvas.height = 708;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
-  // Warm alabaster studio backdrop
-  ctx.fillStyle = '#F5F4F0';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  // Subtle architectural grid lines
-  ctx.strokeStyle = '#E5E2D9';
-  ctx.lineWidth = 1;
-  for (let x = 0; x <= canvas.width; x += 60) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, canvas.height);
-    ctx.stroke();
-  }
-  for (let y = 0; y <= canvas.height; y += 60) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(canvas.width, y);
-    ctx.stroke();
-  }
-
-  // Desk surface
-  ctx.fillStyle = '#EAE6DC';
-  ctx.fillRect(0, 520, canvas.width, 188);
-  ctx.strokeStyle = '#D5D0C3';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(0, 520);
-  ctx.lineTo(canvas.width, 520);
-  ctx.stroke();
-
-  // Tactile Robot Companion on left
-  ctx.fillStyle = '#FFFFFF';
-  ctx.strokeStyle = '#18191B';
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.roundRect(140, 175, 290, 260, 46);
-  ctx.fill();
-  ctx.stroke();
-
-  // Antenna
-  ctx.beginPath();
-  ctx.moveTo(285, 175);
-  ctx.lineTo(285, 118);
-  ctx.stroke();
-  ctx.fillStyle = '#E84D24';
-  ctx.beginPath();
-  ctx.arc(285, 108, 16, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  // Faceplate
-  ctx.fillStyle = '#18191B';
-  ctx.beginPath();
-  ctx.roundRect(178, 220, 214, 130, 24);
-  ctx.fill();
-
-  // Glowing vermilion eyes + smile
-  ctx.fillStyle = '#E84D24';
-  ctx.beginPath();
-  ctx.roundRect(222, 260, 34, 34, 10);
-  ctx.roundRect(314, 260, 34, 34, 10);
-  ctx.fill();
-
-  ctx.strokeStyle = '#E84D24';
-  ctx.lineWidth = 7;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.arc(285, 296, 26, 0.2 * Math.PI, 0.8 * Math.PI);
-  ctx.stroke();
-
-  // Pedestal base
-  ctx.fillStyle = '#D8D4CA';
-  ctx.strokeStyle = '#18191B';
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.roundRect(205, 435, 160, 85, 16);
-  ctx.fill();
-  ctx.stroke();
-
-  // Title typography on right
-  ctx.fillStyle = '#E84D24';
-  ctx.font = '600 26px sans-serif';
-  ctx.fillText('AI COMPANION STUDIO · HTML5', 520, 250);
-
-  ctx.fillStyle = '#18191B';
-  ctx.font = '700 88px sans-serif';
-  ctx.fillText('Herobot Web', 520, 348);
-
-  ctx.fillStyle = '#52504B';
-  ctx.font = '400 30px sans-serif';
-  ctx.fillText('4 Units · Streaming Replies · Custom Prompts', 520, 412);
-
-  canvas.toBlob((blob) => {
-    if (!blob) return;
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'herobot-web-itch-cover.png';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-  }, 'image/png');
-}
 
 export function PublishStudioView({
   viewportPreset,
@@ -152,6 +42,7 @@ export function PublishStudioView({
   exportError,
 }: PublishStudioViewProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [coverError, setCoverError] = useState(false);
   const [endpointInput, setEndpointInput] = useState(() => getApiBaseUrl());
   const [endpointSaved, setEndpointSaved] = useState(false);
 
@@ -168,6 +59,15 @@ export function PublishStudioView({
     setCustomApiBaseUrl(endpointInput);
     setEndpointSaved(true);
     setTimeout(() => setEndpointSaved(false), 2000);
+  };
+
+  const handleDownloadCover = () => {
+    const link = document.createElement('a');
+    link.href = ITCH_COVER_IMAGE;
+    link.download = 'herobot-web-itch-cover.jpg';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
   };
 
   return (
@@ -188,7 +88,7 @@ export function PublishStudioView({
               type="button"
               onClick={onExportBundle}
               disabled={isExporting}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#E84D24] hover:bg-[#D1411B] disabled:opacity-60 text-white text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-60 text-white text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer"
             >
               <Package className="w-4 h-4" />
               <span>{isExporting ? 'Packaging ZIP...' : 'Download itch.io ZIP'}</span>
@@ -205,45 +105,21 @@ export function PublishStudioView({
         {/* Cover Art + Viewport Frame Tester */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
           <div className="lg:col-span-7 rounded-2xl bg-white dark:bg-[#1C1E22] border border-[#E2E0DA] dark:border-[#2A2D33] overflow-hidden flex flex-col">
-            <div className="aspect-video w-full bg-[#F5F4F0] dark:bg-[#191B1F] border-b border-[#E2E0DA] dark:border-[#2A2D33] overflow-hidden">
-              <svg
-                viewBox="0 0 1260 708"
-                className="w-full h-full"
-                role="img"
-                aria-label="Herobot Web itch.io storefront cover preview"
-              >
-                <rect width="1260" height="708" fill="#F5F4F0" />
-                <g stroke="#E5E2D9" strokeWidth="1">
-                  <line x1="180" y1="0" x2="180" y2="708" />
-                  <line x1="360" y1="0" x2="360" y2="708" />
-                  <line x1="540" y1="0" x2="540" y2="708" />
-                  <line x1="720" y1="0" x2="720" y2="708" />
-                  <line x1="900" y1="0" x2="900" y2="708" />
-                  <line x1="1080" y1="0" x2="1080" y2="708" />
-                  <line x1="0" y1="177" x2="1260" y2="177" />
-                  <line x1="0" y1="354" x2="1260" y2="354" />
-                  <line x1="0" y1="520" x2="1260" y2="520" />
-                </g>
-                <rect x="0" y="520" width="1260" height="188" fill="#EAE6DC" />
-                <line x1="0" y1="520" x2="1260" y2="520" stroke="#D5D0C3" strokeWidth="2" />
-                <line x1="285" y1="175" x2="285" y2="118" stroke="#18191B" strokeWidth="6" strokeLinecap="round" />
-                <circle cx="285" cy="106" r="16" fill="#E84D24" stroke="#18191B" strokeWidth="5" />
-                <rect x="140" y="175" width="290" height="260" rx="46" fill="#FFFFFF" stroke="#18191B" strokeWidth="5" />
-                <rect x="178" y="220" width="214" height="130" rx="24" fill="#18191B" />
-                <rect x="222" y="260" width="34" height="34" rx="10" fill="#E84D24" />
-                <rect x="314" y="260" width="34" height="34" rx="10" fill="#E84D24" />
-                <path d="M254 316 Q285 340 316 316" fill="none" stroke="#E84D24" strokeWidth="7" strokeLinecap="round" />
-                <rect x="205" y="435" width="160" height="85" rx="16" fill="#D8D4CA" stroke="#18191B" strokeWidth="5" />
-                <text x="520" y="250" fill="#E84D24" fontSize="24" fontWeight="600" fontFamily="Plus Jakarta Sans, sans-serif">
-                  AI COMPANION STUDIO · HTML5
-                </text>
-                <text x="520" y="348" fill="#18191B" fontSize="86" fontWeight="700" fontFamily="Bricolage Grotesque, sans-serif">
-                  Herobot Web
-                </text>
-                <text x="520" y="410" fill="#52504B" fontSize="28" fontFamily="Plus Jakarta Sans, sans-serif">
-                  4 Units · Streaming Replies · Custom Prompts
-                </text>
-              </svg>
+            <div className="aspect-video w-full bg-[#EAE8E1] dark:bg-[#23252A] border-b border-[#E2E0DA] dark:border-[#2A2D33] overflow-hidden">
+              {!coverError ? (
+                <img
+                  src={ITCH_COVER_IMAGE}
+                  alt="Herobot Web itch.io storefront cover artwork"
+                  referrerPolicy="no-referrer"
+                  onError={() => setCoverError(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-[#62605B] dark:text-[#9D9B95]">
+                  <ImageIcon className="w-8 h-8" />
+                  <span className="text-xs font-medium">Herobot Web Cover Artwork</span>
+                </div>
+              )}
             </div>
             <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
@@ -251,16 +127,16 @@ export function PublishStudioView({
                   Storefront Cover Image
                 </h2>
                 <p className="text-xs text-[#62605B] dark:text-[#9D9B95] mt-0.5 tabular-nums">
-                  1260 × 708 px · 16:9 PNG for itch.io Project Cover
+                  16:9 Landscape · Ready for itch.io Project Cover
                 </p>
               </div>
               <button
                 type="button"
-                onClick={renderCoverPngAndDownload}
+                onClick={handleDownloadCover}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#E2E0DA] dark:border-[#2E323A] hover:border-[#C5C1B7] dark:hover:border-[#444954] text-xs font-medium text-[#18191B] dark:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Download Cover PNG</span>
+                <span>Download Cover JPG</span>
               </button>
             </div>
           </div>
@@ -268,7 +144,7 @@ export function PublishStudioView({
           <div className="lg:col-span-5 rounded-2xl bg-white dark:bg-[#1C1E22] border border-[#E2E0DA] dark:border-[#2A2D33] p-5 flex flex-col justify-between gap-5">
             <div className="space-y-3">
               <div className="flex items-center gap-2 text-[#18191B] dark:text-white">
-                <Monitor className="w-4 h-4 text-[#E84D24]" />
+                <Monitor className="w-4 h-4 text-[#2563EB]" />
                 <h2 className="text-base font-display font-semibold">
                   Embed Frame Preview
                 </h2>
@@ -305,7 +181,7 @@ export function PublishStudioView({
                       onClick={() => onChangeViewportPreset(opt.id)}
                       className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
                         active
-                          ? 'border-[#E84D24] bg-[#E84D24]/5 dark:bg-[#E84D24]/10'
+                          ? 'border-[#2563EB] bg-[#2563EB]/5 dark:bg-[#2563EB]/10'
                           : 'border-[#E2E0DA] dark:border-[#2A2D33] hover:bg-[#F8F7F4] dark:hover:bg-[#23262C]'
                       }`}
                     >
@@ -326,7 +202,7 @@ export function PublishStudioView({
               <a
                 href={getExportItchUrl()}
                 download="herobot-web-itch.zip"
-                className="inline-flex items-center gap-1 font-medium text-[#E84D24] hover:underline"
+                className="inline-flex items-center gap-1 font-medium text-[#2563EB] hover:underline"
               >
                 <span>/api/export-itch</span>
                 <ExternalLink className="w-3 h-3" />
@@ -373,7 +249,7 @@ export function PublishStudioView({
           <div className="rounded-2xl bg-white dark:bg-[#1C1E22] border border-[#E2E0DA] dark:border-[#2A2D33] p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[#18191B] dark:text-white">
-                <Terminal className="w-4 h-4 text-[#E84D24]" />
+                <Terminal className="w-4 h-4 text-[#2563EB]" />
                 <h2 className="text-base font-display font-semibold">
                   itch.io Butler CLI Upload
                 </h2>
@@ -405,11 +281,11 @@ export function PublishStudioView({
                   value={endpointInput}
                   onChange={(e) => setEndpointInput(e.target.value)}
                   placeholder="https://your-herobot-server.example.com"
-                  className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[#F5F4F0] dark:bg-[#141517] border border-[#E2E0DA] dark:border-[#2E323A] text-xs font-mono text-[#18191B] dark:text-white focus:outline-none focus:border-[#E84D24]"
+                  className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[#F5F4F0] dark:bg-[#141517] border border-[#E2E0DA] dark:border-[#2E323A] text-xs font-mono text-[#18191B] dark:text-white focus:outline-none focus:border-[#2563EB]"
                 />
                 <button
                   type="submit"
-                  className="px-3.5 py-2 rounded-lg bg-[#18191B] dark:bg-[#2D3139] hover:bg-[#E84D24] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="px-3.5 py-2 rounded-lg bg-[#18191B] dark:bg-[#2D3139] hover:bg-[#2563EB] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {endpointSaved ? 'Saved' : 'Apply'}
                 </button>

@@ -1,4 +1,10 @@
-import type { ThinkingDepth } from '../types/chat';
+import type {
+  BotParameters,
+  GroundingSource,
+  PendingWorkspaceAction,
+  ThinkingDepth,
+} from '../types/chat';
+import { WorkspaceAuthError } from './workspaceApi';
 
 declare global {
   interface Window {
@@ -37,40 +43,65 @@ export interface StreamChatParams {
   messages: Array<{ role: 'user' | 'model'; text: string }>;
   systemInstruction: string;
   thinkingLevel: ThinkingDepth;
+  parameters?: BotParameters;
+  accessToken?: string | null;
   signal?: AbortSignal;
   onChunk: (delta: string) => void;
+  onSources?: (sources: GroundingSource[]) => void;
+  onProposedAction?: (action: PendingWorkspaceAction) => void;
 }
 
 export async function streamChatCompletion({
   messages,
   systemInstruction,
   thinkingLevel,
+  parameters,
+  accessToken,
   signal,
   onChunk,
+  onSources,
+  onProposedAction,
 }: StreamChatParams): Promise<void> {
   const baseUrl = getApiBaseUrl();
   const endpoint = `${baseUrl}/api/chat`;
 
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
+  }
+
   const response = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({
       messages,
       systemInstruction,
       thinkingLevel,
+      parameters,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+      currentTimeIso: new Date().toISOString(),
     }),
     signal,
   });
 
+  if (response.status === 401) {
+    throw new WorkspaceAuthError();
+  }
+
   if (!response.ok) {
     let errorMessage = `Request failed (${response.status})`;
     try {
-      const json = (await response.json()) as { error?: string };
+      const json = (await response.json()) as { error?: string; code?: string };
+      if (json?.code === 'AUTH_EXPIRED') {
+        throw new WorkspaceAuthError(json.error);
+      }
       if (json?.error) {
         errorMessage = json.error;
       }
-    } catch {
-      // ignore non-JSON error
+    } catch (e) {
+      if (e instanceof WorkspaceAuthError) throw e;
     }
     throw new Error(errorMessage);
   }
@@ -98,7 +129,14 @@ export async function streamChatCompletion({
       if (line.startsWith('data:')) {
         const payload = line.slice(5).trim();
         if (payload) {
-          let parsed: { type?: string; text?: string; message?: string } | null = null;
+          let parsed: {
+            type?: string;
+            text?: string;
+            message?: string;
+            code?: string;
+            sources?: GroundingSource[];
+            action?: PendingWorkspaceAction;
+          } | null = null;
           try {
             parsed = JSON.parse(payload);
           } catch {
@@ -106,7 +144,14 @@ export async function streamChatCompletion({
           }
           if (parsed?.type === 'chunk' && parsed.text) {
             onChunk(parsed.text);
+          } else if (parsed?.type === 'sources' && Array.isArray(parsed.sources)) {
+            onSources?.(parsed.sources);
+          } else if (parsed?.type === 'proposed_action' && parsed.action) {
+            onProposedAction?.(parsed.action);
           } else if (parsed?.type === 'error') {
+            if (parsed.code === 'AUTH_EXPIRED') {
+              throw new WorkspaceAuthError(parsed.message);
+            }
             throw new Error(parsed.message || 'Model streaming error.');
           }
         }
