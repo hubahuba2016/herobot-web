@@ -35,7 +35,10 @@ Key Features:
 Controls:
 • Enter — Send message
 • Shift + Enter — Insert new line
-• Click any starter prompt or open Parameters to customize a bot mid-chat`;
+• Click any starter prompt or open Parameters to customize a bot mid-chat
+
+Source Code (GitHub):
+https://github.com/hubahuba2016/herobot-web`;
 
 export function PublishStudioView({
   viewportPreset,
